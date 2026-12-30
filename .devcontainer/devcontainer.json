@@ -1,0 +1,16 @@
+{
+    "name": "fastapi",
+    "dockerComposeFile": "../compose.yaml",
+    "service": "api",
+    "workspaceFolder": "/app",
+    "customizations": {
+      "vscode": {
+        "extensions": [
+          "ms-python.python",
+          "ms-python.vscode-pylance",
+          "ms-azuretools.vscode-docker",
+          "charliermarsh.ruff"
+        ]
+      }
+    }
+  }

@@ -1,0 +1,43 @@
+services:
+  nginx:
+    image: nginx:alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./content:/srv/content:ro
+      - ./data/thumbnails:/app/data/thumbnails:ro
+    depends_on:
+      - api
+  api:
+    build: .
+    volumes:
+      - ./app:/app/app
+      - ./content:/srv/content:ro
+      - ./data:/app/data
+    environment:
+      CONTENT_DIR: /srv/content
+      DATABASE_PATH: /app/data/content.db
+      THUMBNAIL_DIR: /app/data/thumbnails
+  indexer:
+    build: .
+    command: ["uv", "run", "python", "-m", "app.indexer", "--daily"]
+    restart: unless-stopped
+    volumes:
+      - ./app:/app/app
+      - ./content:/srv/content:ro
+      - ./data:/app/data
+    environment:
+      CONTENT_DIR: /srv/content
+      DATABASE_PATH: /app/data/content.db
+  thumbnailer:
+    build: .
+    command: ["uv", "run", "python", "-m", "app.thumbnailer", "--daily"]
+    restart: unless-stopped
+    volumes:
+      - ./app:/app/app
+      - ./content:/srv/content:ro
+      - ./data:/app/data
+    environment:
+      CONTENT_DIR: /srv/content
+      THUMBNAIL_DIR: /app/data/thumbnails

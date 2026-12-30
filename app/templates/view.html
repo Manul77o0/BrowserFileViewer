@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5f7fb">
+  <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
+  <title>{{ relative_path }}</title>
+  {% if kind == "text" %}<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/styles/github.min.css">{% endif %}
+  <style>
+    :root {
+      color-scheme: light;
+      font-family: Inter, "Noto Sans JP", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: #172033;
+      background: #f5f7fb;
+      font-synthesis: none;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      --muted: #68738a;
+      --line: #e7ebf2;
+      --blue: #4263eb;
+    }
+    * { box-sizing: border-box; }
+    body { min-width: 320px; margin: 0; }
+    a { color: inherit; }
+    .topbar { height: 68px; border-bottom: 1px solid var(--line); background: #fff; }
+    .topbar-inner, main { width: min(100% - 48px, 1120px); margin: 0 auto; }
+    .topbar-inner { display: flex; height: 100%; align-items: center; justify-content: space-between; }
+    .back-link { display: inline-flex; align-items: center; gap: 9px; color: #4d5a70; font-size: 13px; font-weight: 650; text-decoration: none; }
+    .back-link:hover { color: var(--blue); }
+    .back-link svg { width: 17px; height: 17px; }
+    main { padding: 38px 0 72px; }
+    .breadcrumb { overflow: hidden; margin: 0 0 10px; color: #8791a5; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+    .breadcrumb a { color: #68738a; text-decoration: none; }
+    .breadcrumb a:hover { color: var(--blue); }
+    .title-row { display: flex; align-items: start; justify-content: space-between; gap: 24px; margin-bottom: 25px; }
+    h1 { overflow-wrap: anywhere; margin: 0; font-size: clamp(23px, 4vw, 32px); line-height: 1.35; letter-spacing: -.04em; }
+    .download { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 15px; border: 1px solid #4263eb; border-radius: 10px; color: #fff; background: var(--blue); font-size: 13px; font-weight: 700; text-decoration: none; transition: background .15s, box-shadow .15s; }
+    .download:hover { background: #3452d1; box-shadow: 0 4px 12px #4263eb35; }
+    .download:focus-visible, .back-link:focus-visible { outline: 3px solid #4263eb55; outline-offset: 3px; }
+    .download svg { width: 16px; height: 16px; }
+    .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) 270px; align-items: start; gap: 20px; }
+    .preview-card, .info-card { overflow: hidden; border: 1px solid var(--line); border-radius: 15px; background: #fff; box-shadow: 0 5px 22px #23335408; }
+    .preview-heading { display: flex; align-items: center; justify-content: space-between; min-height: 49px; padding: 0 17px; border-bottom: 1px solid #edf0f5; color: #59657a; font-size: 12px; font-weight: 700; }
+    .preview-heading span:last-child { color: #8993a7; font-weight: 500; }
+    .preview-stage { display: grid; min-height: 380px; max-height: 72vh; place-items: center; padding: 28px; background-color: #f9fafc; background-image: radial-gradient(#dce1e9 0.7px, transparent 0.7px); background-size: 16px 16px; }
+    .preview { display: block; max-width: 100%; max-height: calc(72vh - 56px); object-fit: contain; }
+    video.preview { width: 100%; }
+    .text-stage { display: block; overflow: auto; width: 100%; max-height: calc(72vh - 56px); min-height: 325px; padding: 20px; border: 1px solid #e6eaf0; border-radius: 9px; background: #fff; }
+    pre { margin: 0; color: #263248; font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
+    pre code { white-space: pre; }
+    .unsupported { display: grid; min-height: 320px; place-items: center; color: #7a8599; text-align: center; }
+    .unsupported svg { display: block; width: 42px; height: 42px; margin: 0 auto 12px; color: #a1aabc; }
+    .unsupported strong { color: #4b566b; font-size: 14px; }
+    .unsupported p { margin: 7px 0 0; font-size: 12px; }
+    .info-card { padding: 20px; }
+    .info-title { margin: 0 0 17px; font-size: 14px; }
+    .kind-badge { display: inline-flex; align-items: center; gap: 7px; margin-bottom: 20px; padding: 6px 9px; border-radius: 7px; color: #4157b5; background: #eef1ff; font-size: 11px; font-weight: 700; }
+    .kind-dot { width: 6px; height: 6px; border-radius: 50%; background: #6179ed; }
+    dl { margin: 0; }
+    .info-item { padding: 13px 0; border-top: 1px solid #edf0f5; }
+    dt { margin-bottom: 6px; color: #8993a7; font-size: 11px; }
+    dd { margin: 0; color: #374258; font-size: 12px; line-height: 1.6; overflow-wrap: anywhere; }
+    .sidebar-download { display: none; }
+    @media (max-width: 760px) {
+      .topbar { height: 58px; }
+      .topbar-inner, main { width: min(100% - 32px, 1120px); }
+      main { padding: 26px 0 48px; }
+      .title-row { align-items: center; gap: 12px; margin-bottom: 18px; }
+      .download { min-height: 39px; padding: 0 11px; font-size: 12px; }
+      .detail-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+      .preview-card, .info-card { border-radius: 12px; }
+      .preview-stage { min-height: 260px; max-height: 62vh; padding: 14px; }
+      .preview { max-height: calc(62vh - 28px); }
+      .text-stage { min-height: 220px; max-height: 62vh; padding: 14px; }
+      .unsupported { min-height: 230px; }
+      .info-card { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 0 10px; padding: 16px; }
+      .info-title { grid-column: 1 / -1; margin-bottom: 10px; }
+      .kind-badge { grid-column: 1 / -1; margin-bottom: 10px; }
+      .info-card dl { grid-column: 1 / -1; }
+      .info-item { padding: 10px 0; }
+      .sidebar-download { display: none; }
+    }
+    @media (max-width: 420px) {
+      .download { width: 40px; min-width: 40px; padding: 0; overflow: hidden; gap: 0; font-size: 0; }
+      .download svg { flex: 0 0 auto; }
+      .preview-heading { padding: 0 13px; }
+      .preview-stage { min-height: 220px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  {% set filename = relative_path.split('/')[-1] %}
+  {% set parent_path = relative_path.rsplit('/', 1)[0] if '/' in relative_path else 'マイファイル' %}
+  {% set kind_label = {'image': '画像ファイル', 'video': '動画ファイル', 'text': 'テキストファイル', 'other': 'ファイル'}[kind] %}
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="back-link" href="/">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="m12.5 4.5-5.5 5.5 5.5 5.5" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        一覧へ戻る
+      </a>
+    </div>
+  </header>
+  <main>
+    <p class="breadcrumb"><a href="/">ファイル一覧</a>　/　{{ parent_path }}</p>
+    <div class="title-row">
+      <h1>{{ filename }}</h1>
+      <a class="download" href="/files/{{ file_id }}?download=true">
+        <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5v8m0 0 3-3m-3 3-3-3M4.5 13v2.5h11V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        ダウンロード
+      </a>
+    </div>
+    <div class="detail-grid">
+      <section class="preview-card" aria-label="ファイルプレビュー">
+        <div class="preview-heading"><span>プレビュー</span><span>{{ kind_label }}</span></div>
+        {% if kind == "text" %}
+        <div class="preview-stage">
+          <div class="text-stage"><pre><code id="content">読み込み中...</code></pre></div>
+        </div>
+        <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.11.1/highlight.min.js"></script>
+        <script>
+          fetch("/files/{{ file_id }}")
+            .then(response => {
+              if (!response.ok) throw new Error("HTTP " + response.status);
+              return response.text();
+            })
+            .then(text => {
+              const code = document.getElementById("content");
+              code.textContent = text;
+              if (window.hljs) hljs.highlightElement(code);
+            })
+            .catch(() => { document.getElementById("content").textContent = "プレビューの読み込みに失敗しました。"; });
+        </script>
+        {% elif kind == "image" %}
+        <div class="preview-stage"><img class="preview" src="/files/{{ file_id }}" alt="{{ filename }}"></div>
+        {% elif kind == "video" %}
+        <div class="preview-stage"><video class="preview" src="/files/{{ file_id }}" controls preload="metadata">動画を再生できません。</video></div>
+        {% else %}
+        <div class="preview-stage">
+          <div class="unsupported">
+            <div>
+              <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M13 6.75h14l9 9v25.5H13V6.75Z" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M26.5 7v9.5H36M18 25h13M18 31h13" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+              <strong>このファイルはプレビューできません</strong>
+              <p>ダウンロードして内容を確認してください。</p>
+            </div>
+          </div>
+        </div>
+        {% endif %}
+      </section>
+      <aside class="info-card" aria-labelledby="file-info-title">
+        <h2 class="info-title" id="file-info-title">ファイル情報</h2>
+        <span class="kind-badge"><span class="kind-dot"></span>{{ kind_label }}</span>
+        <dl>
+          <div class="info-item">
+            <dt>ファイル名</dt>
+            <dd>{{ filename }}</dd>
+          </div>
+          <div class="info-item">
+            <dt>ファイルサイズ</dt>
+            <dd>{{ size_display }}</dd>
+          </div>
+          <div class="info-item">
+            <dt>初回登録日時</dt>
+            <dd>{% if first_seen %}{{ first_seen }}{% else %}未記録{% endif %}</dd>
+          </div>
+          <div class="info-item">
+            <dt>更新日時</dt>
+            <dd>{{ modified_at }}</dd>
+          </div>
+          <div class="info-item">
+            <dt>保存場所</dt>
+            <dd>{{ parent_path }}</dd>
+          </div>
+        </dl>
+      </aside>
+    </div>
+  </main>
+</body>
+</html>
