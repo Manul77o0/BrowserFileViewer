@@ -11,3 +11,19 @@ VIDEO_EXTENSIONS = {
     ".webm",
     ".wmv",
 }
+AUDIO_EXTENSIONS = {
+    ".aac",
+    ".aif",
+    ".aiff",
+    ".au",
+    ".flac",
+    ".m4a",
+    ".mid",
+    ".midi",
+    ".mp3",
+    ".oga",
+    ".ogg",
+    ".opus",
+    ".wav",
+    ".weba",
+}

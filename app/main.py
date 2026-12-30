@@ -16,7 +16,7 @@ from app.catalog import (
     list_files as get_files,
     resolve_content_path,
 )
-from app.media import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
+from app.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 
 app = FastAPI()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -63,6 +63,8 @@ def preview_type(relative_path: str) -> str:
         return "image"
     if extension in VIDEO_EXTENSIONS or (mime_type and mime_type.startswith("video/")):
         return "video"
+    if extension in AUDIO_EXTENSIONS or (mime_type and mime_type.startswith("audio/")):
+        return "audio"
     if mime_type is None or mime_type == "application/octet-stream":
         path = resolve_content_path(relative_path)
         if path is None:
@@ -80,6 +82,20 @@ def preview_type(relative_path: str) -> str:
         return "text"
     if mime_type.startswith("text/") or mime_type in TEXT_APPLICATION_TYPES:
         return "text"
+    return "other"
+
+
+def file_category(relative_path: str) -> str:
+    mime_type, encoding = mimetypes.guess_type(relative_path)
+    if encoding is not None:
+        return "other"
+    extension = Path(relative_path).suffix.lower()
+    if extension in IMAGE_EXTENSIONS or (mime_type and mime_type.startswith("image/")):
+        return "image"
+    if extension in VIDEO_EXTENSIONS or (mime_type and mime_type.startswith("video/")):
+        return "video"
+    if extension in AUDIO_EXTENSIONS or (mime_type and mime_type.startswith("audio/")):
+        return "audio"
     return "other"
 
 
@@ -101,6 +117,7 @@ def list_files(request: Request):
                 "id": file["id"],
                 "relative_path": relative_path,
                 "size_display": format_file_size(file["size_bytes"]),
+                "category": file_category(relative_path),
                 "has_thumbnail": resolve_content_path(thumbnail_path, THUMBNAIL_DIR)
                 is not None,
             }

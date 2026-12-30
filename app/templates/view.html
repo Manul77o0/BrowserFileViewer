@@ -46,6 +46,7 @@
     .preview-stage { display: grid; min-height: 380px; max-height: 72vh; place-items: center; padding: 28px; background-color: #f9fafc; background-image: radial-gradient(#dce1e9 0.7px, transparent 0.7px); background-size: 16px 16px; }
     .preview { display: block; max-width: 100%; max-height: calc(72vh - 56px); object-fit: contain; }
     video.preview { width: 100%; }
+    .audio-preview { width: min(100%, 520px); }
     .text-stage { display: block; overflow: auto; width: 100%; max-height: calc(72vh - 56px); min-height: 325px; padding: 20px; border: 1px solid #e6eaf0; border-radius: 9px; background: #fff; }
     pre { margin: 0; color: #263248; font: 13px/1.7 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; tab-size: 2; }
     pre code { white-space: pre; }
@@ -95,7 +96,7 @@
 <body>
   {% set filename = relative_path.split('/')[-1] %}
   {% set parent_path = relative_path.rsplit('/', 1)[0] if '/' in relative_path else 'マイファイル' %}
-  {% set kind_label = {'image': '画像ファイル', 'video': '動画ファイル', 'text': 'テキストファイル', 'other': 'ファイル'}[kind] %}
+  {% set kind_label = {'image': '画像ファイル', 'video': '動画ファイル', 'audio': '音声ファイル', 'text': 'テキストファイル', 'other': 'ファイル'}[kind] %}
   <header class="topbar">
     <div class="topbar-inner">
       <a class="back-link" href="/">
@@ -138,6 +139,8 @@
         <div class="preview-stage"><img class="preview" src="/files/{{ file_id }}" alt="{{ filename }}"></div>
         {% elif kind == "video" %}
         <div class="preview-stage"><video class="preview" src="/files/{{ file_id }}" controls preload="metadata">動画を再生できません。</video></div>
+        {% elif kind == "audio" %}
+        <div class="preview-stage"><audio class="audio-preview" src="/files/{{ file_id }}" controls preload="metadata">音声を再生できません。</audio></div>
         {% else %}
         <div class="preview-stage">
           <div class="unsupported">
