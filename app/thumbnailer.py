@@ -15,6 +15,7 @@ from app.media import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 
 THUMBNAIL_DIR = Path(os.environ.get("THUMBNAIL_DIR", "/app/data/thumbnails"))
 THUMBNAIL_SIZE = (320, 320)
+VIDEO_THUMBNAIL_SECONDS = 20
 
 # Set umask to ensure generated files have readable permissions (644)
 os.umask(0o022)
@@ -119,26 +120,37 @@ def _create_thumbnail(source: Path, destination: Path, is_video: bool) -> None:
                 else:
                     raise OSError(f"No video or audio stream found in {source}")
             else:
-                subprocess.run(
-                    [
-                        "ffmpeg",
-                        "-hide_banner",
-                        "-loglevel",
-                        "error",
-                        "-y",
-                        "-i",
-                        str(source),
-                        "-frames:v",
-                        "1",
-                        "-vf",
-                        "scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2",
-                        "-q:v",
-                        "2",
-                        str(temporary_path),
-                    ],
-                    check=True,
-                )
-                if temporary_path.stat().st_size == 0:
+                for seek_seconds in (VIDEO_THUMBNAIL_SECONDS, 0):
+                    temporary_path.write_bytes(b"")
+                    try:
+                        subprocess.run(
+                            [
+                                "ffmpeg",
+                                "-hide_banner",
+                                "-loglevel",
+                                "error",
+                                "-y",
+                                "-ss",
+                                str(seek_seconds),
+                                "-i",
+                                str(source),
+                                "-frames:v",
+                                "1",
+                                "-vf",
+                                "scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                                "-q:v",
+                                "2",
+                                str(temporary_path),
+                            ],
+                            check=True,
+                        )
+                    except subprocess.CalledProcessError:
+                        if seek_seconds == 0:
+                            raise
+                        continue
+                    if temporary_path.stat().st_size > 0:
+                        break
+                else:
                     raise OSError(f"No video frame was extracted from {source}")
         else:
             with Image.open(source) as source_image:
