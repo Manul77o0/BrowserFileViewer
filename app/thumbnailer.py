@@ -1,4 +1,5 @@
 import argparse
+import json
 import logging
 import os
 import subprocess
@@ -7,13 +8,16 @@ import time
 from datetime import datetime, time as datetime_time, timedelta
 from pathlib import Path
 
-from PIL import Image, ImageOps
+from PIL import Image, ImageDraw, ImageOps
 
 from app.catalog import CONTENT_DIR, scan_content_files
 from app.media import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 
 THUMBNAIL_DIR = Path(os.environ.get("THUMBNAIL_DIR", "/app/data/thumbnails"))
 THUMBNAIL_SIZE = (320, 320)
+
+# Set umask to ensure generated files have readable permissions (644)
+os.umask(0o022)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -22,8 +26,83 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+def _has_video_stream(source: Path) -> bool:
+    """Check if a file has at least one video stream using ffprobe."""
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "json",
+                str(source),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if result.returncode != 0:
+            return False
+        
+        data = json.loads(result.stdout)
+        streams = data.get("streams", [])
+        return len(streams) > 0 and streams[0].get("codec_type") == "video"
+    except (subprocess.TimeoutExpired, json.JSONDecodeError, FileNotFoundError):
+        return False
+
+
+def _has_audio_stream(source: Path) -> bool:
+    """Check if a file has at least one audio stream using ffprobe."""
+    try:
+        result = subprocess.run(
+            [
+                "ffprobe",
+                "-v",
+                "error",
+                "-select_streams",
+                "a:0",
+                "-show_entries",
+                "stream=codec_type",
+                "-of",
+                "json",
+                str(source),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if result.returncode != 0:
+            return False
+        
+        data = json.loads(result.stdout)
+        streams = data.get("streams", [])
+        return len(streams) > 0 and streams[0].get("codec_type") == "audio"
+    except (subprocess.TimeoutExpired, json.JSONDecodeError, FileNotFoundError):
+        return False
+
+
+def _create_audio_placeholder() -> Image.Image:
+    """Create a speaker icon placeholder image for audio-only files."""
+    img = Image.new("RGB", THUMBNAIL_SIZE, color=(40, 40, 40))
+    draw = ImageDraw.Draw(img)
+    
+    # Draw a simple speaker icon
+    # Speaker body (rectangle)
+    draw.rectangle([80, 100, 120, 220], fill=(150, 150, 150), outline=(200, 200, 200), width=2)
+    # Speaker cone (triangle)
+    draw.polygon([(130, 110), (200, 60), (200, 260)], fill=(180, 180, 180), outline=(220, 220, 220))
+    
+    return img
+
+
 def _create_thumbnail(source: Path, destination: Path, is_video: bool) -> None:
     destination.parent.mkdir(parents=True, exist_ok=True)
+    
     with tempfile.NamedTemporaryFile(
         dir=destination.parent, suffix=".jpg", delete=False
     ) as temporary_file:
@@ -31,33 +110,44 @@ def _create_thumbnail(source: Path, destination: Path, is_video: bool) -> None:
 
     try:
         if is_video:
-            subprocess.run(
-                [
-                    "ffmpeg",
-                    "-hide_banner",
-                    "-loglevel",
-                    "error",
-                    "-y",
-                    "-i",
-                    str(source),
-                    "-frames:v",
-                    "1",
-                    "-vf",
-                    "scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2",
-                    "-q:v",
-                    "2",
-                    str(temporary_path),
-                ],
-                check=True,
-            )
-            if temporary_path.stat().st_size == 0:
-                raise OSError(f"No video frame was extracted from {source}")
+            # Check if video file actually has a video stream
+            if not _has_video_stream(source):
+                # If no video stream but has audio, create an audio placeholder
+                if _has_audio_stream(source):
+                    img = _create_audio_placeholder()
+                    img.save(temporary_path, format="JPEG", quality=85)
+                else:
+                    raise OSError(f"No video or audio stream found in {source}")
+            else:
+                subprocess.run(
+                    [
+                        "ffmpeg",
+                        "-hide_banner",
+                        "-loglevel",
+                        "error",
+                        "-y",
+                        "-i",
+                        str(source),
+                        "-frames:v",
+                        "1",
+                        "-vf",
+                        "scale=320:320:force_original_aspect_ratio=decrease:force_divisible_by=2",
+                        "-q:v",
+                        "2",
+                        str(temporary_path),
+                    ],
+                    check=True,
+                )
+                if temporary_path.stat().st_size == 0:
+                    raise OSError(f"No video frame was extracted from {source}")
         else:
             with Image.open(source) as source_image:
                 image = ImageOps.exif_transpose(source_image)
                 image.thumbnail(THUMBNAIL_SIZE, Image.Resampling.LANCZOS)
                 image.convert("RGB").save(temporary_path, format="JPEG", quality=85)
 
+        # Ensure file has readable permissions (644)
+        os.chmod(temporary_path, 0o644)
         os.replace(temporary_path, destination)
     finally:
         temporary_path.unlink(missing_ok=True)
