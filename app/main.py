@@ -99,6 +99,26 @@ def file_category(relative_path: str) -> str:
     return "other"
 
 
+def playable_files() -> list[dict[str, int | str]]:
+    files = []
+    for file in get_files():
+        relative_path = file["relative_path"]
+        category = file_category(relative_path)
+        if category not in {"audio", "video"}:
+            continue
+        if resolve_content_path(relative_path) is None:
+            continue
+        files.append(
+            {
+                "id": file["id"],
+                "relative_path": relative_path,
+                "filename": Path(relative_path).name,
+                "category": category,
+            }
+        )
+    return files
+
+
 def existing_file(file_id: int) -> str:
     relative_path = get_file(file_id)
     if relative_path is None or resolve_content_path(relative_path) is None:
@@ -134,6 +154,15 @@ def view_file(request: Request, file_id: int):
         raise HTTPException(status_code=404, detail="File not found")
     relative_path = file["relative_path"]
     kind = preview_type(relative_path)
+    media_files = playable_files() if kind in {"audio", "video"} else []
+    parent_path = str(Path(relative_path).parent)
+    if parent_path == ".":
+        parent_path = ""
+    folder_media = [
+        media_file
+        for media_file in media_files
+        if str(Path(str(media_file["relative_path"])).parent) == parent_path
+    ]
     return templates.TemplateResponse(
         request=request,
         name="view.html",
@@ -144,6 +173,8 @@ def view_file(request: Request, file_id: int):
             "size_display": format_file_size(file["size_bytes"]),
             "first_seen": format_timestamp(file["first_seen_ns"]),
             "modified_at": format_timestamp(file["modified_ns"]),
+            "media_files": media_files,
+            "folder_media": folder_media,
         },
     )
 
