@@ -10,7 +10,13 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageOps
 
-from app.catalog import CONTENT_DIR, scan_content_files
+from app.catalog import (
+    CONTENT_DIR,
+    CONTENT_DIR2,
+    CONTENT_DIR3,
+    CONTENT_DIR4,
+    scan_content_files,
+)
 from app.media import IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
 
 THUMBNAIL_DIR = Path(os.environ.get("THUMBNAIL_DIR", "/app/data/thumbnails"))
@@ -166,26 +172,40 @@ def _create_thumbnail(source: Path, destination: Path, is_video: bool) -> None:
 
 
 def generate_thumbnails(
-    content_dir: Path = CONTENT_DIR, thumbnail_dir: Path = THUMBNAIL_DIR
+    content_dir: Path = CONTENT_DIR,
+    thumbnail_dir: Path = THUMBNAIL_DIR,
+    content_dir2: Path | None = CONTENT_DIR2,
+    content_dir3: Path | None = CONTENT_DIR3,
+    content_dir4: Path | None = CONTENT_DIR4,
 ) -> int:
     generated = 0
     failed = 0
 
-    for relative_path, _, _ in scan_content_files(content_dir):
-        extension = Path(relative_path).suffix.lower()
-        is_image = extension in IMAGE_EXTENSIONS
-        is_video = extension in VIDEO_EXTENSIONS
-        if not is_image and not is_video:
+    for source_name, directory in (
+        ("content", content_dir),
+        ("content2", content_dir2),
+        ("content3", content_dir3),
+        ("content4", content_dir4),
+    ):
+        if directory is None:
             continue
+        for relative_path, _, _ in scan_content_files(directory):
+            extension = Path(relative_path).suffix.lower()
+            is_image = extension in IMAGE_EXTENSIONS
+            is_video = extension in VIDEO_EXTENSIONS
+            if not is_image and not is_video:
+                continue
 
-        source = content_dir / relative_path
-        destination = thumbnail_dir / f"{relative_path}.jpg"
-        try:
-            _create_thumbnail(source, destination, is_video)
-            generated += 1
-        except (OSError, subprocess.CalledProcessError):
-            failed += 1
-            logger.exception("Failed to generate thumbnail for %s", relative_path)
+            source = directory / relative_path
+            destination = thumbnail_dir / f"{relative_path}.jpg"
+            if source_name != "content":
+                destination = thumbnail_dir / source_name / f"{relative_path}.jpg"
+            try:
+                _create_thumbnail(source, destination, is_video)
+                generated += 1
+            except (OSError, subprocess.CalledProcessError):
+                failed += 1
+                logger.exception("Failed to generate thumbnail for %s", relative_path)
 
     logger.info(
         "Thumbnail generation completed: %s generated, %s failed",

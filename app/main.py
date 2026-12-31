@@ -3,15 +3,16 @@ import mimetypes
 import os
 from datetime import datetime
 from pathlib import Path
+from typing import Literal
 from urllib.parse import quote
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from app.catalog import (
-    get_file,
+    FileInfo,
     get_file_info,
     list_files as get_files,
     resolve_content_path,
@@ -54,7 +55,7 @@ def format_timestamp(timestamp_ns: int | None) -> str | None:
     return timestamp.strftime("%Y/%m/%d %H:%M")
 
 
-def preview_type(relative_path: str) -> str:
+def preview_type(relative_path: str, source: str = "content") -> str:
     mime_type, encoding = mimetypes.guess_type(relative_path)
     if encoding is not None:
         return "other"
@@ -66,7 +67,7 @@ def preview_type(relative_path: str) -> str:
     if extension in AUDIO_EXTENSIONS or (mime_type and mime_type.startswith("audio/")):
         return "audio"
     if mime_type is None or mime_type == "application/octet-stream":
-        path = resolve_content_path(relative_path)
+        path = resolve_content_path(relative_path, source=source)
         if path is None:
             raise HTTPException(status_code=404, detail="File not found")
         with path.open("rb") as file:
@@ -106,11 +107,12 @@ def playable_files() -> list[dict[str, int | str]]:
         category = file_category(relative_path)
         if category not in {"audio", "video"}:
             continue
-        if resolve_content_path(relative_path) is None:
+        if resolve_content_path(relative_path, source=file["source"]) is None:
             continue
         files.append(
             {
                 "id": file["id"],
+                "source": file["source"],
                 "relative_path": relative_path,
                 "filename": Path(relative_path).name,
                 "category": category,
@@ -119,41 +121,87 @@ def playable_files() -> list[dict[str, int | str]]:
     return files
 
 
-def existing_file(file_id: int) -> str:
-    relative_path = get_file(file_id)
-    if relative_path is None or resolve_content_path(relative_path) is None:
+def existing_file(file_id: int) -> FileInfo:
+    file = get_file_info(file_id)
+    if file is None or resolve_content_path(
+        file["relative_path"], source=file["source"]
+    ) is None:
         raise HTTPException(status_code=404, detail="File not found")
-    return relative_path
+    return file
 
 
 @app.get("/", response_class=HTMLResponse)
 def list_files(request: Request):
-    files = []
+    return templates.TemplateResponse(request=request, name="index.html", context={})
+
+
+@app.get("/api/files")
+def list_files_api(
+    query: str = Query(default="", max_length=200),
+    category: Literal["all", "image", "video", "audio", "other"] = "all",
+    source: Literal["all", "content", "content2", "content3", "content4"] = "all",
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, ge=1, le=100),
+):
+    normalized_query = query.casefold()
+    start = (page - 1) * page_size
+    end = start + page_size
+    items = []
+    total = 0
     for file in get_files():
         relative_path = file["relative_path"]
-        thumbnail_path = f"{relative_path}.jpg"
-        files.append(
-            {
-                "id": file["id"],
-                "relative_path": relative_path,
-                "size_display": format_file_size(file["size_bytes"]),
-                "category": file_category(relative_path),
-                "has_thumbnail": resolve_content_path(thumbnail_path, THUMBNAIL_DIR)
-                is not None,
-            }
-        )
-    return templates.TemplateResponse(
-        request=request, name="index.html", context={"files": files}
-    )
+        file_source = file["source"]
+        file_category_value = file_category(relative_path)
+        if source != "all" and file_source != source:
+            continue
+        if category != "all" and file_category_value != category:
+            continue
+        if normalized_query not in relative_path.casefold():
+            continue
+        if start <= total < end:
+            thumbnail_path = f"{relative_path}.jpg"
+            if file_source != "content":
+                thumbnail_path = f"{file_source}/{thumbnail_path}"
+            items.append(
+                {
+                    "id": file["id"],
+                    "source": file_source,
+                    "relative_path": relative_path,
+                    "size_display": format_file_size(file["size_bytes"]),
+                    "category": file_category_value,
+                    "has_thumbnail": resolve_content_path(
+                        thumbnail_path, THUMBNAIL_DIR
+                    )
+                    is not None,
+                }
+            )
+        total += 1
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+@app.get("/api/files/playlist")
+def playlist_files_api(ids: list[int] = Query(default=[])):
+    requested_ids = set(ids)
+    return {
+        "items": [file for file in playable_files() if file["id"] in requested_ids]
+    }
 
 
 @app.get("/files/{file_id:int}/view", response_class=HTMLResponse)
 def view_file(request: Request, file_id: int):
     file = get_file_info(file_id)
-    if file is None or resolve_content_path(file["relative_path"]) is None:
+    if file is None or resolve_content_path(
+        file["relative_path"], source=file["source"]
+    ) is None:
         raise HTTPException(status_code=404, detail="File not found")
     relative_path = file["relative_path"]
-    kind = preview_type(relative_path)
+    source = file["source"]
+    kind = preview_type(relative_path, source)
     media_files = playable_files() if kind in {"audio", "video"} else []
     parent_path = str(Path(relative_path).parent)
     if parent_path == ".":
@@ -161,13 +209,15 @@ def view_file(request: Request, file_id: int):
     folder_media = [
         media_file
         for media_file in media_files
-        if str(Path(str(media_file["relative_path"])).parent) == parent_path
+        if media_file["source"] == source
+        and str(Path(str(media_file["relative_path"])).parent) == parent_path
     ]
     return templates.TemplateResponse(
         request=request,
         name="view.html",
         context={
             "file_id": file_id,
+            "source": source,
             "relative_path": relative_path,
             "kind": kind,
             "size_display": format_file_size(file["size_bytes"]),
@@ -181,8 +231,11 @@ def view_file(request: Request, file_id: int):
 
 @app.get("/files/{file_id:int}/thumbnail")
 def thumbnail_file(file_id: int):
-    relative_path = existing_file(file_id)
+    file = existing_file(file_id)
+    relative_path = str(file["relative_path"])
     thumbnail_path = f"{relative_path}.jpg"
+    if file["source"] != "content":
+        thumbnail_path = f"{file['source']}/{thumbnail_path}"
     if resolve_content_path(thumbnail_path, THUMBNAIL_DIR) is None:
         raise HTTPException(status_code=404, detail="Thumbnail not found")
     return Response(
@@ -193,8 +246,14 @@ def thumbnail_file(file_id: int):
 @app.get("/files/{file_id:int}")
 def download_file(file_id: int, download: bool = False):
     # 認証・認可を行う場合は、ここで判定する
-    relative_path = existing_file(file_id)
-    headers = {"X-Accel-Redirect": f"/_protected/{quote(relative_path, safe='/')}"}
+    file = existing_file(file_id)
+    relative_path = str(file["relative_path"])
+    source_prefix = f"{file['source']}/" if file["source"] != "content" else ""
+    headers = {
+        "X-Accel-Redirect": (
+            f"/_protected/{source_prefix}{quote(relative_path, safe='/')}"
+        )
+    }
     if download:
         filename = quote(Path(relative_path).name, safe="")
         headers["Content-Disposition"] = f"attachment; filename*=UTF-8''{filename}"

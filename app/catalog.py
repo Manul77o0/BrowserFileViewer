@@ -6,10 +6,26 @@ from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
 CONTENT_DIR = Path(os.environ.get("CONTENT_DIR", "/srv/content"))
+CONTENT_DIR2 = (
+    Path(os.environ["CONTENT_DIR2"]) if os.environ.get("CONTENT_DIR2") else None
+)
+CONTENT_DIR3 = (
+    Path(os.environ["CONTENT_DIR3"]) if os.environ.get("CONTENT_DIR3") else None
+)
+CONTENT_DIR4 = (
+    Path(os.environ["CONTENT_DIR4"]) if os.environ.get("CONTENT_DIR4") else None
+)
+CONTENT_SOURCE_DIRS = {
+    "content": CONTENT_DIR,
+    "content2": CONTENT_DIR2,
+    "content3": CONTENT_DIR3,
+    "content4": CONTENT_DIR4,
+}
 DATABASE_PATH = Path(os.environ.get("DATABASE_PATH", "data/content.db"))
 
 
 class FileInfo(TypedDict):
+    source: str
     relative_path: str
     size_bytes: int
     modified_ns: int
@@ -24,11 +40,13 @@ def initialize_database(database_path: Path = DATABASE_PATH) -> None:
                 """
                 CREATE TABLE IF NOT EXISTS files (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    relative_path TEXT NOT NULL UNIQUE,
+                    source TEXT NOT NULL DEFAULT 'content',
+                    relative_path TEXT NOT NULL,
                     size_bytes INTEGER NOT NULL,
                     modified_ns INTEGER NOT NULL,
                     first_seen_ns INTEGER,
-                    is_present INTEGER NOT NULL DEFAULT 1
+                    is_present INTEGER NOT NULL DEFAULT 1,
+                    UNIQUE(source, relative_path)
                 )
                 """
             )
@@ -37,6 +55,34 @@ def initialize_database(database_path: Path = DATABASE_PATH) -> None:
             }
             if "first_seen_ns" not in columns:
                 connection.execute("ALTER TABLE files ADD COLUMN first_seen_ns INTEGER")
+            if "source" not in columns:
+                connection.execute("ALTER TABLE files RENAME TO files_legacy")
+                connection.execute(
+                    """
+                    CREATE TABLE files (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        source TEXT NOT NULL DEFAULT 'content',
+                        relative_path TEXT NOT NULL,
+                        size_bytes INTEGER NOT NULL,
+                        modified_ns INTEGER NOT NULL,
+                        first_seen_ns INTEGER,
+                        is_present INTEGER NOT NULL DEFAULT 1,
+                        UNIQUE(source, relative_path)
+                    )
+                    """
+                )
+                connection.execute(
+                    """
+                    INSERT INTO files (
+                        id, source, relative_path, size_bytes, modified_ns,
+                        first_seen_ns, is_present
+                    )
+                    SELECT id, 'content', relative_path, size_bytes, modified_ns,
+                           first_seen_ns, is_present
+                    FROM files_legacy
+                    """
+                )
+                connection.execute("DROP TABLE files_legacy")
 
 
 def scan_content_files(content_dir: Path) -> list[tuple[str, int, int]]:
@@ -70,9 +116,23 @@ def scan_content_files(content_dir: Path) -> list[tuple[str, int, int]]:
 
 
 def sync_content(
-    content_dir: Path = CONTENT_DIR, database_path: Path = DATABASE_PATH
+    content_dir: Path = CONTENT_DIR,
+    database_path: Path = DATABASE_PATH,
+    content_dir2: Path | None = CONTENT_DIR2,
+    content_dir3: Path | None = CONTENT_DIR3,
+    content_dir4: Path | None = CONTENT_DIR4,
 ) -> int:
-    files = scan_content_files(content_dir)
+    files = [
+        (source, relative_path, size, modified_ns)
+        for source, directory in (
+            ("content", content_dir),
+            ("content2", content_dir2),
+            ("content3", content_dir3),
+            ("content4", content_dir4),
+        )
+        if directory is not None
+        for relative_path, size, modified_ns in scan_content_files(directory)
+    ]
     initialize_database(database_path)
     first_seen_ns = time.time_ns()
 
@@ -82,15 +142,19 @@ def sync_content(
             connection.executemany(
                 """
                 INSERT INTO files (
-                    relative_path, size_bytes, modified_ns, first_seen_ns, is_present
+                    source, relative_path, size_bytes, modified_ns, first_seen_ns,
+                    is_present
                 )
-                VALUES (?, ?, ?, ?, 1)
-                ON CONFLICT(relative_path) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, 1)
+                ON CONFLICT(source, relative_path) DO UPDATE SET
                     size_bytes = excluded.size_bytes,
                     modified_ns = excluded.modified_ns,
                     is_present = 1
                 """,
-                [(*file, first_seen_ns) for file in files],
+                [
+                    (source, relative_path, size, modified_ns, first_seen_ns)
+                    for source, relative_path, size, modified_ns in files
+                ],
             )
 
     return len(files)
@@ -102,22 +166,12 @@ def list_files(database_path: Path = DATABASE_PATH) -> list[sqlite3.Row]:
         connection.row_factory = sqlite3.Row
         return connection.execute(
             """
-            SELECT id, relative_path, size_bytes
+            SELECT id, source, relative_path, size_bytes
             FROM files
             WHERE is_present = 1
-            ORDER BY relative_path
+            ORDER BY source, relative_path
             """
         ).fetchall()
-
-
-def get_file(file_id: int, database_path: Path = DATABASE_PATH) -> str | None:
-    initialize_database(database_path)
-    with closing(sqlite3.connect(database_path)) as connection:
-        row = connection.execute(
-            "SELECT relative_path FROM files WHERE id = ? AND is_present = 1",
-            (file_id,),
-        ).fetchone()
-    return row[0] if row else None
 
 
 def get_file_info(
@@ -128,7 +182,7 @@ def get_file_info(
         connection.row_factory = sqlite3.Row
         row = connection.execute(
             """
-            SELECT relative_path, size_bytes, modified_ns, first_seen_ns
+            SELECT source, relative_path, size_bytes, modified_ns, first_seen_ns
             FROM files
             WHERE id = ? AND is_present = 1
             """,
@@ -137,6 +191,7 @@ def get_file_info(
     if row is None:
         return None
     return {
+        "source": row["source"],
         "relative_path": row["relative_path"],
         "size_bytes": row["size_bytes"],
         "modified_ns": row["modified_ns"],
@@ -144,10 +199,21 @@ def get_file_info(
     }
 
 
-def resolve_content_path(relative_path: str, content_dir: Path = CONTENT_DIR) -> Path | None:
+def resolve_content_path(
+    relative_path: str,
+    content_dir: Path = CONTENT_DIR,
+    source: str = "content",
+) -> Path | None:
     relative = PurePosixPath(relative_path)
     if relative.is_absolute() or ".." in relative.parts:
         return None
+
+    if source not in CONTENT_SOURCE_DIRS:
+        return None
+    if source != "content":
+        content_dir = CONTENT_SOURCE_DIRS[source]
+        if content_dir is None:
+            return None
 
     root = content_dir.resolve()
     path = root
