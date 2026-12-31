@@ -1,5 +1,6 @@
 data/
 content/
+.env
 .DS_Store
 
 # Python cache files

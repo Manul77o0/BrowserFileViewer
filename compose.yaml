@@ -1,22 +1,20 @@
 services:
-  nginx:
-    image: nginx:alpine
-    ports:
-      - "127.0.0.1:8080:80"
-    volumes:
-      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
-      - ./content:/srv/content:ro
-      - ./data/thumbnails:/app/data/thumbnails:ro
-    depends_on:
-      - api
   api:
     build: .
+    ports:
+      - "127.0.0.1:8081:8000"
     volumes:
       - ./app:/app/app
-      - ./content:/srv/content:ro
-      - ./data:/app/data
+      - "${HOST_CONTENT_DIR}:/srv/content:ro"
+      - "${HOST_CONTENT_DIR2}:/srv/content2:ro"
+      - "${HOST_CONTENT_DIR3}:/srv/content3:ro"
+      - "${HOST_CONTENT_DIR4}:/srv/content4:ro"
+      - "${HOST_DATA_DIR}:/app/data"
     environment:
       CONTENT_DIR: /srv/content
+      CONTENT_DIR2: /srv/content2
+      CONTENT_DIR3: /srv/content3
+      CONTENT_DIR4: /srv/content4
       DATABASE_PATH: /app/data/content.db
       THUMBNAIL_DIR: /app/data/thumbnails
   indexer:
@@ -25,10 +23,16 @@ services:
     restart: unless-stopped
     volumes:
       - ./app:/app/app
-      - ./content:/srv/content:ro
-      - ./data:/app/data
+      - "${HOST_CONTENT_DIR}:/srv/content:ro"
+      - "${HOST_CONTENT_DIR2}:/srv/content2:ro"
+      - "${HOST_CONTENT_DIR3}:/srv/content3:ro"
+      - "${HOST_CONTENT_DIR4}:/srv/content4:ro"
+      - "${HOST_DATA_DIR}:/app/data"
     environment:
       CONTENT_DIR: /srv/content
+      CONTENT_DIR2: /srv/content2
+      CONTENT_DIR3: /srv/content3
+      CONTENT_DIR4: /srv/content4
       DATABASE_PATH: /app/data/content.db
   thumbnailer:
     build: .
@@ -36,8 +40,14 @@ services:
     restart: unless-stopped
     volumes:
       - ./app:/app/app
-      - ./content:/srv/content:ro
-      - ./data:/app/data
+      - "${HOST_CONTENT_DIR}:/srv/content:ro"
+      - "${HOST_CONTENT_DIR2}:/srv/content2:ro"
+      - "${HOST_CONTENT_DIR3}:/srv/content3:ro"
+      - "${HOST_CONTENT_DIR4}:/srv/content4:ro"
+      - "${HOST_DATA_DIR}:/app/data"
     environment:
       CONTENT_DIR: /srv/content
+      CONTENT_DIR2: /srv/content2
+      CONTENT_DIR3: /srv/content3
+      CONTENT_DIR4: /srv/content4
       THUMBNAIL_DIR: /app/data/thumbnails
