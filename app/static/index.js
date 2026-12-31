@@ -325,10 +325,12 @@ async function loadPlaylistMetadata() {
   }
   const requestedIds = [...playlistIds];
   const requestedIdSet = new Set(requestedIds);
-  const parameters = new URLSearchParams();
-  for (const id of requestedIds) parameters.append("ids", String(id));
   try {
-    const response = await fetch(`/api/files/playlist?${parameters}`);
+    const response = await fetch("/api/files/playlist", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ ids: requestedIds }),
+    });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const result = await response.json();
     for (const file of result.items) mediaById.set(String(file.id), file.filename);

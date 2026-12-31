@@ -129,6 +129,12 @@
       .search { width: 100%; }
       .toolbar { align-items: stretch; flex-wrap: wrap; }
       .view-toggle { margin-left: auto; }
+      .filter-row { flex-wrap: nowrap; gap: 8px; }
+      .category-tabs { min-width: 0; flex: 1 1 auto; flex-wrap: nowrap; gap: 4px; }
+      .category-tab { min-width: 0; flex: 1 1 0; padding: 0 6px; font-size: 12px; }
+      .source-filter { margin-left: 0; }
+      .source-label { display: none; }
+      .source-select { width: 100px; height: 40px; min-height: 40px; padding-right: 24px; padding-left: 8px; line-height: 40px; }
       .file-list { border-radius: 12px; }
       .file-link { grid-template-columns: 46px minmax(0, 1fr) 24px; gap: 12px; min-height: 72px; padding: 11px 12px; }
       .playlist-add { min-height: 32px; margin-right: 8px; padding: 0 8px; font-size: 11px; }

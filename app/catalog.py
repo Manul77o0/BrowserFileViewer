@@ -3,7 +3,7 @@ import sqlite3
 import time
 from contextlib import closing
 from pathlib import Path, PurePosixPath
-from typing import TypedDict
+from typing import Callable, TypedDict
 
 CONTENT_DIR = Path(os.environ.get("CONTENT_DIR", "/srv/content"))
 CONTENT_DIR2 = (
@@ -83,6 +83,12 @@ def initialize_database(database_path: Path = DATABASE_PATH) -> None:
                     """
                 )
                 connection.execute("DROP TABLE files_legacy")
+            connection.execute(
+                """
+                CREATE INDEX IF NOT EXISTS idx_files_present_source_path
+                ON files (is_present, source, relative_path)
+                """
+            )
 
 
 def scan_content_files(content_dir: Path) -> list[tuple[str, int, int]]:
@@ -172,6 +178,107 @@ def list_files(database_path: Path = DATABASE_PATH) -> list[sqlite3.Row]:
             ORDER BY source, relative_path
             """
         ).fetchall()
+
+
+def list_files_page(
+    query: str,
+    source: str,
+    category: str,
+    page: int,
+    page_size: int,
+    category_resolver: Callable[[str], str],
+    database_path: Path = DATABASE_PATH,
+) -> tuple[list[sqlite3.Row], int]:
+    initialize_database(database_path)
+    escaped_query = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    offset = (page - 1) * page_size
+    with closing(sqlite3.connect(database_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        conditions = ["is_present = 1"]
+        parameters: list[object] = []
+        if source != "all":
+            conditions.append("source = ?")
+            parameters.append(source)
+        if query:
+            connection.create_function("casefold", 1, str.casefold, deterministic=True)
+            conditions.append(
+                "casefold(relative_path) LIKE '%' || casefold(?) || '%' ESCAPE '\\'"
+            )
+            parameters.append(escaped_query)
+        if category != "all":
+            connection.create_function("file_category", 1, category_resolver)
+            conditions.append("file_category(relative_path) = ?")
+            parameters.append(category)
+        filters = f"WHERE {' AND '.join(conditions)}"
+        total = connection.execute(
+            f"SELECT COUNT(*) FROM files {filters}", tuple(parameters)
+        ).fetchone()[0]
+        rows = connection.execute(
+            f"""
+            SELECT id, source, relative_path, size_bytes
+            FROM files
+            {filters}
+            ORDER BY source, relative_path
+            LIMIT ? OFFSET ?
+            """,
+            (*parameters, page_size, offset),
+        ).fetchall()
+    return rows, total
+
+
+def list_files_by_ids(
+    file_ids: set[int], database_path: Path = DATABASE_PATH
+) -> list[sqlite3.Row]:
+    if not file_ids:
+        return []
+    initialize_database(database_path)
+    placeholders = ",".join("?" for _ in file_ids)
+    with closing(sqlite3.connect(database_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        return connection.execute(
+            f"""
+            SELECT id, source, relative_path, size_bytes
+            FROM files
+            WHERE is_present = 1 AND id IN ({placeholders})
+            ORDER BY source, relative_path
+            """,
+            tuple(file_ids),
+        ).fetchall()
+
+
+def list_files_in_folder(
+    source: str, parent_path: str, database_path: Path = DATABASE_PATH
+) -> list[sqlite3.Row]:
+    initialize_database(database_path)
+    with closing(sqlite3.connect(database_path)) as connection:
+        connection.row_factory = sqlite3.Row
+        if parent_path:
+            prefix = f"{parent_path}/"
+            rows = connection.execute(
+                """
+                SELECT id, source, relative_path, size_bytes
+                FROM files
+                WHERE is_present = 1
+                  AND source = ?
+                  AND substr(relative_path, 1, ?) = ?
+                  AND instr(substr(relative_path, ?), '/') = 0
+                ORDER BY relative_path
+                """,
+                (source, len(prefix), prefix, len(prefix) + 1),
+            ).fetchall()
+        else:
+            rows = connection.execute(
+                """
+                SELECT id, source, relative_path, size_bytes
+                FROM files
+                WHERE is_present = 1
+                  AND source = ?
+                  AND instr(relative_path, '/') = 0
+                ORDER BY relative_path
+                """,
+                (source,),
+            ).fetchall()
+    return rows
 
 
 def get_file_info(

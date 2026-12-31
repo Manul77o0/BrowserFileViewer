@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="format-detection" content="telephone=no, date=no">
+  <meta name="format-detection" content="telephone=no, date=no, email=no, address=no">
   <meta name="theme-color" content="#f5f7fb">
   <link rel="icon" type="image/svg+xml" href="/static/favicon.svg">
   <title>{{ relative_path }}</title>
@@ -27,7 +27,7 @@
       <a href="/">ファイル一覧</a>　/　{{ 'content1' if source == 'content' else source }} / {{ parent_path }}
     </p>
     <div class="title-row">
-      <h1>{{ filename }}</h1>
+      <h1 class="filename">{{ filename }}</h1>
       <a class="download" href="/files/{{ file_id }}?download=true">
         <svg viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 3.5v8m0 0 3-3m-3 3-3-3M4.5 13v2.5h11V13" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
         ダウンロード
@@ -78,7 +78,7 @@
         <dl>
           <div class="info-item">
             <dt>ファイル名</dt>
-            <dd>{{ filename }}</dd>
+            <dd class="filename">{{ filename }}</dd>
           </div>
           <div class="info-item">
             <dt>ファイルサイズ</dt>
@@ -117,37 +117,29 @@
         <button class="queue-control" id="clear-custom-playlist" type="button" hidden>一時プレイリストを解除</button>
       </div>
     </section>
-    <script type="application/json" id="folder-media">{{ folder_media|tojson }}</script>
-    <script type="application/json" id="media-library">{{ media_files|tojson }}</script>
     <script>
       const currentMediaId = {{ file_id }};
       const mediaPlayer = document.getElementById("media-player");
-      const folderMedia = JSON.parse(document.getElementById("folder-media").textContent);
-      const mediaLibrary = JSON.parse(document.getElementById("media-library").textContent);
-      const mediaById = new Map(mediaLibrary.map(item => [item.id, item]));
       const queueSummary = document.getElementById("queue-summary");
       const queueList = document.getElementById("queue-list");
       const queueMessage = document.getElementById("queue-message");
       const previousButton = document.getElementById("previous-track");
       const nextButton = document.getElementById("next-track");
       const clearPlaylistButton = document.getElementById("clear-custom-playlist");
+      const playlistRequested = new URLSearchParams(window.location.search).get("playlist") === "custom";
       let playlistIds = [];
+      let queue = [];
+      let currentIndex = -1;
+      let isCustomPlaylist = false;
 
       try {
         const savedPlaylist = JSON.parse(sessionStorage.getItem("file-playlist") || "[]");
         if (Array.isArray(savedPlaylist)) {
-          playlistIds = [...new Set(savedPlaylist.filter(id => Number.isSafeInteger(id) && mediaById.has(id)))];
+          playlistIds = [...new Set(savedPlaylist.filter(id => Number.isSafeInteger(id) && id > 0))];
         }
       } catch (error) {
         queueMessage.textContent = "一時プレイリストを読み込めませんでした。";
       }
-
-      const isCustomPlaylist = new URLSearchParams(window.location.search).get("playlist") === "custom"
-        && playlistIds.includes(currentMediaId);
-      const queue = isCustomPlaylist
-        ? playlistIds.map(id => mediaById.get(id))
-        : folderMedia;
-      const currentIndex = queue.findIndex(item => item.id === currentMediaId);
 
       function renderQueue() {
         queueSummary.textContent = isCustomPlaylist
@@ -196,13 +188,50 @@
         }
       });
       mediaPlayer.addEventListener("ended", () => navigateTo(currentIndex + 1));
-      renderQueue();
 
-      if (new URLSearchParams(window.location.search).get("autoplay") === "1") {
-        mediaPlayer.play().catch(() => {
-          queueMessage.textContent = "自動再生できませんでした。再生ボタンを押してください。";
-        });
+      async function initializeQueue() {
+        try {
+          let response;
+          if (playlistRequested && playlistIds.includes(currentMediaId)) {
+            response = await fetch("/api/files/playlist", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ ids: playlistIds }),
+            });
+            isCustomPlaylist = true;
+          } else {
+            response = await fetch(`/api/files/${currentMediaId}/folder-playlist`);
+          }
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          const result = await response.json();
+          if (isCustomPlaylist) {
+            const mediaById = new Map(result.items.map(item => [item.id, item]));
+            queue = playlistIds.map(id => mediaById.get(id)).filter(Boolean);
+          } else {
+            queue = result.items;
+          }
+          currentIndex = queue.findIndex(item => item.id === currentMediaId);
+        } catch (error) {
+          if (isCustomPlaylist) {
+            console.error("一時プレイリストを読み込めませんでした。", error);
+            queueMessage.textContent = "一時プレイリストを読み込めませんでした。";
+          } else {
+            console.error("フォルダー内の再生リストを読み込めませんでした。", error);
+            queueMessage.textContent = "フォルダー内の再生リストを読み込めませんでした。";
+          }
+          queue = [];
+          currentIndex = -1;
+        }
+        renderQueue();
+
+        if (new URLSearchParams(window.location.search).get("autoplay") === "1") {
+          mediaPlayer.play().catch(() => {
+            queueMessage.textContent = "自動再生できませんでした。再生ボタンを押してください。";
+          });
+        }
       }
+
+      initializeQueue();
     </script>
     {% endif %}
   </main>

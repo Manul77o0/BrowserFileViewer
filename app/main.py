@@ -10,11 +10,15 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from pydantic import BaseModel, Field
 
 from app.catalog import (
     FileInfo,
     get_file_info,
+    list_files_by_ids,
     list_files as get_files,
+    list_files_page,
+    list_files_in_folder,
     resolve_content_path,
 )
 from app.media import AUDIO_EXTENSIONS, IMAGE_EXTENSIONS, VIDEO_EXTENSIONS
@@ -26,6 +30,12 @@ app.mount(
     StaticFiles(directory=Path(__file__).parent / "static"),
     name="static",
 )
+
+
+class PlaylistRequest(BaseModel):
+    ids: list[int] = Field(max_length=1000)
+
+
 THUMBNAIL_DIR = Path(os.environ.get("THUMBNAIL_DIR", "/app/data/thumbnails"))
 TEXT_APPLICATION_TYPES = {
     "application/javascript",
@@ -100,16 +110,17 @@ def file_category(relative_path: str) -> str:
     return "other"
 
 
-def playable_files() -> list[dict[str, int | str]]:
-    files = []
-    for file in get_files():
+def playable_files(files=None) -> list[dict[str, int | str]]:
+    source_files = get_files() if files is None else files
+    playable = []
+    for file in source_files:
         relative_path = file["relative_path"]
         category = file_category(relative_path)
         if category not in {"audio", "video"}:
             continue
         if resolve_content_path(relative_path, source=file["source"]) is None:
             continue
-        files.append(
+        playable.append(
             {
                 "id": file["id"],
                 "source": file["source"],
@@ -118,7 +129,7 @@ def playable_files() -> list[dict[str, int | str]]:
                 "category": category,
             }
         )
-    return files
+    return playable
 
 
 def existing_file(file_id: int) -> FileInfo:
@@ -143,39 +154,35 @@ def list_files_api(
     page: int = Query(default=1, ge=1),
     page_size: int = Query(default=20, ge=1, le=100),
 ):
-    normalized_query = query.casefold()
-    start = (page - 1) * page_size
-    end = start + page_size
+    files, total = list_files_page(
+        query=query,
+        source=source,
+        category=category,
+        page=page,
+        page_size=page_size,
+        category_resolver=file_category,
+    )
     items = []
-    total = 0
-    for file in get_files():
+    for file in files:
         relative_path = file["relative_path"]
         file_source = file["source"]
         file_category_value = file_category(relative_path)
-        if source != "all" and file_source != source:
-            continue
-        if category != "all" and file_category_value != category:
-            continue
-        if normalized_query not in relative_path.casefold():
-            continue
-        if start <= total < end:
-            thumbnail_path = f"{relative_path}.jpg"
-            if file_source != "content":
-                thumbnail_path = f"{file_source}/{thumbnail_path}"
-            items.append(
-                {
-                    "id": file["id"],
-                    "source": file_source,
-                    "relative_path": relative_path,
-                    "size_display": format_file_size(file["size_bytes"]),
-                    "category": file_category_value,
-                    "has_thumbnail": resolve_content_path(
-                        thumbnail_path, THUMBNAIL_DIR
-                    )
-                    is not None,
-                }
-            )
-        total += 1
+        thumbnail_path = f"{relative_path}.jpg"
+        if file_source != "content":
+            thumbnail_path = f"{file_source}/{thumbnail_path}"
+        items.append(
+            {
+                "id": file["id"],
+                "source": file_source,
+                "relative_path": relative_path,
+                "size_display": format_file_size(file["size_bytes"]),
+                "category": file_category_value,
+                "has_thumbnail": resolve_content_path(
+                    thumbnail_path, THUMBNAIL_DIR
+                )
+                is not None,
+            }
+        )
     return {
         "items": items,
         "total": total,
@@ -184,11 +191,24 @@ def list_files_api(
     }
 
 
-@app.get("/api/files/playlist")
-def playlist_files_api(ids: list[int] = Query(default=[])):
-    requested_ids = set(ids)
+@app.post("/api/files/playlist")
+def playlist_files_api(request: PlaylistRequest):
+    requested_ids = set(request.ids)
     return {
-        "items": [file for file in playable_files() if file["id"] in requested_ids]
+        "items": playable_files(list_files_by_ids(requested_ids))
+    }
+
+
+@app.get("/api/files/{file_id:int}/folder-playlist")
+def folder_playlist_files_api(file_id: int):
+    file = existing_file(file_id)
+    parent_path = str(Path(file["relative_path"]).parent)
+    if parent_path == ".":
+        parent_path = ""
+    return {
+        "items": playable_files(
+            list_files_in_folder(file["source"], parent_path)
+        )
     }
 
 
@@ -202,16 +222,6 @@ def view_file(request: Request, file_id: int):
     relative_path = file["relative_path"]
     source = file["source"]
     kind = preview_type(relative_path, source)
-    media_files = playable_files() if kind in {"audio", "video"} else []
-    parent_path = str(Path(relative_path).parent)
-    if parent_path == ".":
-        parent_path = ""
-    folder_media = [
-        media_file
-        for media_file in media_files
-        if media_file["source"] == source
-        and str(Path(str(media_file["relative_path"])).parent) == parent_path
-    ]
     return templates.TemplateResponse(
         request=request,
         name="view.html",
@@ -223,8 +233,6 @@ def view_file(request: Request, file_id: int):
             "size_display": format_file_size(file["size_bytes"]),
             "first_seen": format_timestamp(file["first_seen_ns"]),
             "modified_at": format_timestamp(file["modified_ns"]),
-            "media_files": media_files,
-            "folder_media": folder_media,
         },
     )
 

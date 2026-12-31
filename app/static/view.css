@@ -25,6 +25,8 @@
     .breadcrumb a:hover { color: var(--blue); }
     .title-row { display: flex; align-items: start; justify-content: space-between; gap: 24px; margin-bottom: 25px; }
     h1 { overflow-wrap: anywhere; margin: 0; font-size: clamp(23px, 4vw, 32px); line-height: 1.35; letter-spacing: -.04em; }
+    .filename { -webkit-text-size-adjust: none; text-size-adjust: none; }
+    .filename a[x-apple-data-detectors] { color: inherit !important; font: inherit !important; text-decoration: none !important; }
     .download { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 15px; border: 1px solid #4263eb; border-radius: 10px; color: #fff; background: var(--blue); font-size: 13px; font-weight: 700; text-decoration: none; transition: background .15s, box-shadow .15s; }
     .download:hover { background: #3452d1; box-shadow: 0 4px 12px #4263eb35; }
     .download:focus-visible, .back-link:focus-visible { outline: 3px solid #4263eb55; outline-offset: 3px; }
@@ -69,7 +71,7 @@
     .queue-link:hover { background: #f8f9ff; }
     .queue-link[aria-current="true"] { color: #3452d1; background: #eef1ff; font-weight: 700; }
     .queue-item-number { flex: 0 0 auto; color: #8993a7; font-variant-numeric: tabular-nums; }
-    .queue-item-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .queue-item-name { overflow: hidden; text-size-adjust: none; -webkit-text-size-adjust: none; text-overflow: ellipsis; white-space: nowrap; }
     .queue-item-folder { overflow: hidden; margin-left: auto; color: #8993a7; text-overflow: ellipsis; white-space: nowrap; }
     .queue-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; }
     .queue-message { margin: 0; color: var(--muted); font-size: 12px; }
