@@ -14,6 +14,16 @@
   {% set filename = relative_path.split('/')[-1] %}
   {% set parent_path = relative_path.rsplit('/', 1)[0] if '/' in relative_path else 'マイファイル' %}
   {% set kind_label = {'image': '画像ファイル', 'video': '動画ファイル', 'audio': '音声ファイル', 'text': 'テキストファイル', 'other': 'ファイル'}[kind] %}
+  {% macro seek_controls(position) %}
+  <div class="media-seek-controls {{ position }}-seek-controls" hidden>
+    <media-seek-button seconds="-10" label="10秒戻る" title="10秒戻る">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="12" y="15" text-anchor="middle" fill="currentColor">10</text></svg>
+    </media-seek-button>
+    <media-seek-button seconds="10" label="10秒進む" title="10秒進む">
+      <svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5" transform="translate(24 0) scale(-1 1)" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/><text x="12" y="15" text-anchor="middle" fill="currentColor">10</text></svg>
+    </media-seek-button>
+  </div>
+  {% endmacro %}
   <header class="topbar">
     <div class="topbar-inner">
       <a class="back-link" href="/">
@@ -57,9 +67,27 @@
         {% elif kind == "image" %}
         <div class="preview-stage"><img class="preview" src="/files/{{ file_id }}" alt="{{ filename }}"></div>
         {% elif kind == "video" %}
-        <div class="preview-stage"><video class="preview" id="media-player" src="/files/{{ file_id }}" controls preload="metadata">動画を再生できません。</video></div>
+        <div class="preview-stage">
+          <media-i18n class="media-preview">
+            <video-player>
+              <video-skin class="video-skin">
+                <video id="media-player" src="/files/{{ file_id }}" preload="metadata" playsinline>動画を再生できません。</video>
+                {{ seek_controls('video') }}
+              </video-skin>
+            </video-player>
+          </media-i18n>
+        </div>
         {% elif kind == "audio" %}
-        <div class="preview-stage"><audio class="audio-preview" id="media-player" src="/files/{{ file_id }}" controls preload="metadata">音声を再生できません。</audio></div>
+        <div class="preview-stage">
+          <media-i18n class="media-preview audio-preview">
+            <audio-player>
+              <audio-skin class="audio-skin">
+                <audio id="media-player" src="/files/{{ file_id }}" preload="metadata">音声を再生できません。</audio>
+              </audio-skin>
+              {{ seek_controls('audio') }}
+            </audio-player>
+          </media-i18n>
+        </div>
         {% else %}
         <div class="preview-stage">
           <div class="unsupported">
@@ -117,9 +145,26 @@
         <button class="queue-control" id="clear-custom-playlist" type="button" hidden>一時プレイリストを解除</button>
       </div>
     </section>
+    <script type="module">
+      try {
+        await import("https://cdn.jsdelivr.net/npm/@videojs/cdn@10.10.0/locales/ja.js");
+        await import("https://cdn.jsdelivr.net/npm/@videojs/cdn@10.10.0/i18n.js");
+        await import("https://cdn.jsdelivr.net/npm/@videojs/cdn@10.10.0/ui/seek-button.js");
+        await import("https://cdn.jsdelivr.net/npm/@videojs/cdn@10.10.0/{{ kind }}.js");
+        document.querySelector(".media-seek-controls").hidden = false;
+      } catch (error) {
+        console.error("Video.jsの読み込みに失敗しました。", error);
+      }
+    </script>
     <script>
       const currentMediaId = {{ file_id }};
       const mediaPlayer = document.getElementById("media-player");
+      const videoSkin = document.querySelector(".video-skin");
+      if (videoSkin) {
+        const markStarted = () => videoSkin.classList.add("media-started");
+        mediaPlayer.addEventListener("playing", markStarted, { once: true });
+        if (!mediaPlayer.paused) markStarted();
+      }
       const queueSummary = document.getElementById("queue-summary");
       const queueList = document.getElementById("queue-list");
       const queueMessage = document.getElementById("queue-message");
